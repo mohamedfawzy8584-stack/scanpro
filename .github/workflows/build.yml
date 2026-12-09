@@ -1,0 +1,117 @@
+name: Build ScanPro APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app-src*.b64'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack project source
+        run: |
+          set -euo pipefail
+          F=$(ls -t app-src*.b64 | head -1)
+          echo "source bundle: $F"
+          base64 -d "$F" > /tmp/src.tar.gz
+          tar xzf /tmp/src.tar.gz -C .
+          ls -la
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK packages
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKM="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKM" ]; then SDKM=$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1); fi
+          yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+          "$SDKM" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+
+      - name: Build release APK
+        run: bash ci/build.sh
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: scanpro-apk
+          path: out/
+
+      - name: Publish APK to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: ScanPro 1.0.0
+          body_path: out/RELEASE_NOTES.md
+          files: |
+            out/ScanPro-1.0.0.apk
+            out/ScanPro-1.0.0.apk.sha256
+
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack project source
+        run: |
+          set -euo pipefail
+          F=$(ls -t app-src*.b64 | head -1)
+          echo "source bundle: $F"
+          base64 -d "$F" > /tmp/src.tar.gz
+          tar xzf /tmp/src.tar.gz -C .
+
+      - name: Download APK
+        uses: actions/download-artifact@v4
+        with:
+          name: scanpro-apk
+          path: out
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Boot emulator and run UI test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash ci/emu-test.sh
+
+      - name: Publish screenshots and report
+        if: always()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: ScanPro 1.0.0
+          files: |
+            shots/*.png
+            shots/report.txt
+
+      - name: Upload screenshots artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: shots/
