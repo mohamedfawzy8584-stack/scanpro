@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'app-src*.b64'
+      - '*app-src*.b64'
   workflow_dispatch:
 
 permissions:
@@ -19,7 +19,7 @@ jobs:
       - name: Unpack project source
         run: |
           set -euo pipefail
-          F=$(ls -t app-src*.b64 | head -1)
+          F=$(ls -t *app-src*.b64 2>/dev/null | head -1)
           echo "source bundle: $F"
           base64 -d "$F" > /tmp/src.tar.gz
           tar xzf /tmp/src.tar.gz -C .
@@ -72,7 +72,7 @@ jobs:
       - name: Unpack project source
         run: |
           set -euo pipefail
-          F=$(ls -t app-src*.b64 | head -1)
+          F=$(ls -t *app-src*.b64 2>/dev/null | head -1)
           echo "source bundle: $F"
           base64 -d "$F" > /tmp/src.tar.gz
           tar xzf /tmp/src.tar.gz -C .
